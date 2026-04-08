@@ -149,6 +149,59 @@ def predict():
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 400
 
+@app.route('/chart-data', methods=['GET'])
+def chart_data():
+    """API: Return analysis chart data"""
+    try:
+        # Load prediction data
+        data_dir = os.path.join(BASE_DIR, 'data')
+        predictions = np.load(os.path.join(data_dir, 'predictions.npy'))
+        fraud_predictions = np.load(os.path.join(data_dir, 'fraud_predictions.npy'))
+        b_vector = np.load(os.path.join(data_dir, 'b_vector.npy'))
+        
+        # Calculate metrics
+        tp = int(np.sum((fraud_predictions == 1) & (b_vector == 1)))
+        fp = int(np.sum((fraud_predictions == 1) & (b_vector == 0)))
+        tn = int(np.sum((fraud_predictions == 0) & (b_vector == 0)))
+        fn = int(np.sum((fraud_predictions == 0) & (b_vector == 1)))
+        
+        # Separate predictions
+        fraud_preds = predictions[b_vector == 1]
+        legit_preds = predictions[b_vector == 0]
+        
+        # Feature coefficients
+        coef_data = list(zip(BASIS_FEATURES, COEFFICIENTS))
+        coef_data.sort(key=lambda x: abs(x[1]), reverse=True)
+        
+        return jsonify({
+            'success': True,
+            'confusion_matrix': {
+                'tp': tp, 'fp': fp, 'tn': tn, 'fn': fn,
+                'accuracy': float((tp + tn) / (tp + tn + fp + fn)),
+                'sensitivity': float(tp / (tp + fn)) if (tp + fn) > 0 else 0,
+                'specificity': float(tn / (tn + fp)) if (tn + fp) > 0 else 0,
+                'precision': float(tp / (tp + fp)) if (tp + fp) > 0 else 0
+            },
+            'score_distribution': {
+                'fraud_scores': fraud_preds.tolist(),
+                'legit_scores': legit_preds.tolist(),
+                'fraud_count': len(fraud_preds),
+                'legit_count': len(legit_preds)
+            },
+            'coefficients': [
+                {'name': name, 'value': float(val)} for name, val in coef_data
+            ],
+            'metrics': {
+                'accuracy': METRICS.get('accuracy', 0),
+                'sensitivity': METRICS.get('sensitivity', 0),
+                'specificity': METRICS.get('specificity', 0),
+                'precision': METRICS.get('precision', 0),
+                'f1_score': METRICS.get('f1_score', 0)
+            }
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
 @app.route('/health', methods=['GET'])
 def health():
     """Health check"""
